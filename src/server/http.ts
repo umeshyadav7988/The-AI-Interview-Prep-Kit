@@ -22,7 +22,8 @@ export async function readJson<T>(request: Request, schema: z.ZodType<T>): Promi
   const length = Number(request.headers.get('content-length') ?? 0);
   if (length > MAX_BODY_BYTES) throw new PayloadTooLargeError();
   const raw = await request.text();
-  if (raw.length > MAX_BODY_BYTES) throw new PayloadTooLargeError();
+  // String.length counts UTF-16 code units, not the bytes sent over HTTP.
+  if (Buffer.byteLength(raw, 'utf8') > MAX_BODY_BYTES) throw new PayloadTooLargeError();
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw || '{}');

@@ -43,6 +43,14 @@ export function isPrivateAddress(address: string): boolean {
     // IPv4-mapped (::ffff:10.0.0.1)
     const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(addr);
     if (mapped) return isPrivateAddress(mapped[1]);
+    // URL parsing canonicalises IPv4-mapped literals to hexadecimal form:
+    // ::ffff:10.0.0.1 becomes ::ffff:a00:1. Check both forms to prevent SSRF.
+    const mappedHex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(addr);
+    if (mappedHex) {
+      const high = parseInt(mappedHex[1], 16);
+      const low = parseInt(mappedHex[2], 16);
+      return isPrivateAddress(`${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`);
+    }
     return false;
   }
   return false;

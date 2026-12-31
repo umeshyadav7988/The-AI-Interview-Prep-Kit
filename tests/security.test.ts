@@ -31,6 +31,31 @@ describe('URL validation', () => {
     }
   });
 
+  it('detects hexadecimal IPv4-mapped IPv6 private and public addresses', () => {
+    for (const address of [
+      '::ffff:7f00:1', // 127.0.0.1
+      '::ffff:a00:1', // 10.0.0.1
+      '::ffff:a9fe:a9fe', // 169.254.169.254
+      '::ffff:c0a8:101', // 192.168.1.1
+      '::ffff:6440:1', // 100.64.0.1 (CGNAT)
+    ]) {
+      expect(isPrivateAddress(address)).toBe(true);
+    }
+    expect(isPrivateAddress('::ffff:808:808')).toBe(false); // 8.8.8.8
+  });
+
+  it('rejects private IPv4-mapped IPv6 URLs after URL canonicalisation', async () => {
+    process.env.ALLOW_PRIVATE_NETWORK = 'false';
+    for (const url of [
+      'http://[::ffff:10.0.0.1]/',
+      'http://[::ffff:7f00:1]/',
+      'http://[::ffff:169.254.169.254]/',
+    ]) {
+      await expect(assertFetchable(url)).rejects.toThrow(BlockedUrlError);
+    }
+    await expect(assertFetchable('http://[::ffff:8.8.8.8]/')).resolves.toBeInstanceOf(URL);
+  });
+
   it('blocks loopback and link-local hosts when private access is off', async () => {
     process.env.ALLOW_PRIVATE_NETWORK = 'false';
     await expect(assertFetchable('http://localhost:3000/')).rejects.toThrow(BlockedUrlError);

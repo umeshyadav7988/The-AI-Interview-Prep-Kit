@@ -1,4 +1,5 @@
 import { sleep } from './ratelimit';
+import { assertFetchable } from './ssrf';
 
 /**
  * A small robots.txt implementation: group directives by user-agent, then match
@@ -19,6 +20,7 @@ interface RobotsFile {
 
 const cache = new Map<string, Promise<RobotsFile>>();
 const USER_AGENT_TOKEN = 'interviewprepkit';
+const MAX_ROBOTS_REDIRECTS = 4;
 
 export function robotsCacheClear(): void {
   cache.clear();
@@ -90,13 +92,30 @@ export function isAllowedBy(robots: RobotsFile, urlPath: string): boolean {
   return best ? best.allow : true;
 }
 
+/** Check each destination before fetching; robots redirects are untrusted just like page redirects. */
+async function requestRobots(origin: string): Promise<Response> {
+  const signal = AbortSignal.timeout(6000);
+  let url = new URL('/robots.txt', origin);
+
+  for (let hop = 0; ; hop++) {
+    url = await assertFetchable(url.toString());
+    const res = await fetch(url, {
+      signal,
+      headers: { 'user-agent': USER_AGENT_TOKEN },
+      redirect: 'manual',
+    });
+    const location = res.headers.get('location');
+    if (res.status < 300 || res.status >= 400 || !location) return res;
+
+    await res.body?.cancel().catch(() => {});
+    if (hop >= MAX_ROBOTS_REDIRECTS) throw new Error('Too many robots.txt redirects');
+    url = new URL(location, url);
+  }
+}
+
 async function loadRobots(origin: string): Promise<RobotsFile> {
   try {
-    const res = await fetch(`${origin}/robots.txt`, {
-      signal: AbortSignal.timeout(6000),
-      headers: { 'user-agent': USER_AGENT_TOKEN },
-      redirect: 'follow',
-    });
+    const res = await requestRobots(origin);
     if (res.status === 401 || res.status === 403) {
       return { rules: [{ allow: false, path: '/' }], crawlDelayMs: 0, allowAll: false };
     }

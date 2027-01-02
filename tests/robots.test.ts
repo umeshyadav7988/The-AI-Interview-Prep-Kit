@@ -1,6 +1,6 @@
 import { afterEach, describe, it } from 'vitest';
 import assert from 'node:assert/strict';
-import { isCrawlAllowed, robotsCacheClear } from '../src/core/net/robots';
+import { isAllowedBy, isCrawlAllowed, parseRobots, robotsCacheClear } from '../src/core/net/robots';
 
 const originalFetch = globalThis.fetch;
 const originalPrivateNetwork = process.env.ALLOW_PRIVATE_NETWORK;
@@ -73,5 +73,31 @@ describe('robots.txt redirects', () => {
     const result = await isCrawlAllowed(new URL(origin + '/careers'));
     assert.equal(result.allowed, false);
     assert.equal(requests.length, 2);
+  });
+});
+
+describe('robots.txt rule matching', () => {
+  it('prefers Allow over an equally specific Disallow in either order', () => {
+    for (const rules of [
+      'Disallow: /careers\nAllow: /careers',
+      'Allow: /careers\nDisallow: /careers',
+    ]) {
+      const robots = parseRobots('User-agent: *\n' + rules);
+      assert.equal(isAllowedBy(robots, '/careers/backend'), true);
+    }
+  });
+
+  it('keeps a longer Disallow more specific than a shorter Allow', () => {
+    const robots = parseRobots('User-agent: *\nAllow: /careers\nDisallow: /careers/private');
+    assert.equal(isAllowedBy(robots, '/careers/private'), false);
+  });
+
+  it('checks query parameters and excludes fragments when matching rules', async () => {
+    const requests = mockRobotsFetch(() =>
+      new Response('User-agent: *\nDisallow: /careers?preview=1$\n'));
+    assert.equal((await isCrawlAllowed(new URL(origin + '/careers?preview=1#details'))).allowed, false);
+    assert.equal((await isCrawlAllowed(new URL(origin + '/careers?preview=0'))).allowed, true);
+    assert.equal((await isCrawlAllowed(new URL(origin + '/careers'))).allowed, true);
+    assert.equal(requests.length, 1); // same origin uses the cached rules
   });
 });

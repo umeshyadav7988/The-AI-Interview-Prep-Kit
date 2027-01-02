@@ -87,7 +87,10 @@ export function isAllowedBy(robots: RobotsFile, urlPath: string): boolean {
   let best: Rule | null = null;
   for (const rule of robots.rules) {
     if (!matches(rule.path, urlPath)) continue;
-    if (!best || rule.path.length > best.path.length) best = rule;
+    if (!best || rule.path.length > best.path.length ||
+        (rule.path.length === best.path.length && rule.allow && !best.allow)) {
+      best = rule;
+    }
   }
   return best ? best.allow : true;
 }
@@ -140,7 +143,7 @@ export async function robotsFor(url: URL): Promise<RobotsFile> {
 export async function isCrawlAllowed(url: URL): Promise<{ allowed: boolean; crawlDelayMs: number }> {
   if (process.env.RESPECT_ROBOTS === 'false') return { allowed: true, crawlDelayMs: 0 };
   const robots = await robotsFor(url);
-  return { allowed: isAllowedBy(robots, url.pathname), crawlDelayMs: robots.crawlDelayMs };
+  return { allowed: isAllowedBy(robots, url.pathname + url.search), crawlDelayMs: robots.crawlDelayMs };
 }
 
 export async function applyCrawlDelay(url: URL): Promise<void> {
